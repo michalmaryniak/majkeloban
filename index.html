@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sokoban - Wyzwanie Magazyniera</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --wall-color: #475569;
+            --floor-color: #1e293b;
+            --box-color: #f59e0b;
+            --target-color: #10b981;
+            --player-color: #3b82f6;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: white;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        .game-container {
+            display: grid;
+            gap: 2px;
+            background-color: #334155;
+            padding: 4px;
+            border-radius: 8px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            margin: 0 auto;
+            width: fit-content;
+        }
+
+        .cell {
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            border-radius: 4px;
+            transition: all 0.15s ease-in-out;
+        }
+
+        @media (min-width: 640px) {
+            .cell { width: 50px; height: 50px; }
+        }
+
+        .cell-wall { background-color: var(--wall-color); box-shadow: inset 0 0 10px rgba(0,0,0,0.3); }
+        .cell-floor { background-color: var(--floor-color); }
+        
+        .target-mark {
+            width: 12px;
+            height: 12px;
+            background-color: var(--target-color);
+            border-radius: 50%;
+            opacity: 0.6;
+            position: absolute;
+        }
+
+        .entity {
+            position: absolute;
+            width: 85%;
+            height: 85%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            z-index: 10;
+            transition: transform 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            border-radius: 6px;
+        }
+
+        .entity-box {
+            background-color: var(--box-color);
+            border: 3px solid #b45309;
+            box-shadow: 0 4px 0 #b45309;
+        }
+
+        .entity-box.on-target {
+            background-color: #10b981;
+            border-color: #064e3b;
+            box-shadow: 0 4px 0 #064e3b;
+        }
+
+        .entity-player {
+            background-color: var(--player-color);
+            border: 3px solid #1e40af;
+            box-shadow: 0 4px 0 #1e40af;
+            z-index: 20;
+        }
+
+        .btn-control {
+            @apply bg-slate-700 hover:bg-slate-600 active:scale-95 transition-all p-4 rounded-xl shadow-lg flex items-center justify-center;
+        }
+
+        @keyframes bounce-in {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(1); }
+        }
+
+        .win-modal {
+            animation: bounce-in 0.5s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <header class="text-center mb-6">
+        <h1 class="text-4xl font-black tracking-tighter text-blue-400 mb-2">SOKOBAN</h1>
+        <div class="flex gap-4 justify-center text-sm font-bold uppercase tracking-widest text-slate-400">
+            <div>Poziom: <span id="level-num" class="text-white">1</span></div>
+            <div>Ruchy: <span id="move-count" class="text-white">0</span></div>
+        </div>
+    </header>
+
+    <!-- Main Game Board -->
+    <div id="game-board" class="game-container mb-8">
+        <!-- Rendered by JS -->
+    </div>
+
+    <div class="flex flex-col items-center gap-6 w-full max-w-md">
+        <!-- Action Buttons -->
+        <div class="flex gap-4 w-full">
+            <button onclick="undoMove()" class="flex-1 bg-amber-600 hover:bg-amber-500 p-3 rounded-lg font-bold flex items-center justify-center gap-2 transition-colors">
+                <span>↩️</span> Cofnij
+            </button>
+            <button onclick="resetLevel()" class="flex-1 bg-rose-600 hover:bg-rose-500 p-3 rounded-lg font-bold flex items-center justify-center gap-2 transition-colors">
+                <span>🔄</span> Reset
+            </button>
+        </div>
+
+        <!-- Directional Controls (Mobile Friendly) -->
+        <div class="grid grid-cols-3 gap-2">
+            <div></div>
+            <button onclick="handleMove(0, -1)" class="btn-control w-16 h-16">▲</button>
+            <div></div>
+            <button onclick="handleMove(-1, 0)" class="btn-control w-16 h-16">◀</button>
+            <button onclick="handleMove(0, 1)" class="btn-control w-16 h-16">▼</button>
+            <button onclick="handleMove(1, 0)" class="btn-control w-16 h-16">▶</button>
+        </div>
+    </div>
+
+    <!-- Win Modal Overlay -->
+    <div id="win-overlay" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50 p-6">
+        <div class="win-modal bg-slate-800 p-8 rounded-2xl border-4 border-blue-500 text-center max-w-sm w-full">
+            <h2 class="text-3xl font-bold mb-2">Świetna robota!</h2>
+            <p class="text-slate-400 mb-6">Poziom ukończony w <span id="final-moves">0</span> ruchach.</p>
+            <button onclick="nextLevel()" class="w-full bg-blue-600 hover:bg-blue-500 p-4 rounded-xl font-bold text-lg transition-all">
+                Następny Poziom ➜
+            </button>
+        </div>
+    </div>
+
+    <!-- Custom Message Box for Game End -->
+    <div id="game-complete-overlay" class="fixed inset-0 bg-blue-900/90 hidden items-center justify-center z-50 p-6">
+        <div class="bg-white text-slate-900 p-8 rounded-3xl text-center max-w-md">
+            <div class="text-6xl mb-4">🏆</div>
+            <h2 class="text-3xl font-black mb-2">GRATULACJE!</h2>
+            <p class="mb-6">Ukończyłeś wszystkie poziomy i zostałeś Mistrzem Magazynu!</p>
+            <button onclick="location.reload()" class="bg-slate-900 text-white px-8 py-3 rounded-full font-bold">Zagraj Ponownie</button>
+        </div>
+    </div>
+
+    <script>
+        // Legend: W: Wall, F: Floor, P: Player, B: Box, T: Target, X: Box on Target, S: Player on Target
+        const levels = [
+            [
+                "WWWWW",
+                "WFTFW",
+                "WFBFW",
+                "WFPFW",
+                "WWWWW"
+            ],
+            [
+                "WWWWWW",
+                "WF TFW",
+                "W BFWW",
+                "W P  W",
+                "WWWWWW"
+            ],
+            [
+                "  WWWWW ",
+                "WWWFFFW ",
+                "WT P BFW",
+                "WWW FBFW",
+                "WTW B FW",
+                "W F TFFW",
+                "W B FFFW",
+                "WWWWWWWW"
+            ],
+            [
+                "WWWWWWWW",
+                "WFFFTFFW",
+                "WFF B F W",
+                "W BFTBFW",
+                "WFFFTFFW",
+                "WWPWWWWW",
+                "WWWWWWWW"
+            ],
+            [
+                "WWWWWWWWWW",
+                "WFFFTFTFFW",
+                "WFBB B B FW",
+                "WFFFTFTFFW",
+                "WFF P FFFW",
+                "WWWWWWWWWW"
+            ]
+        ];
+
+        let currentLevelIndex = 0;
+        let board = [];
+        let playerPos = { x: 0, y: 0 };
+        let moveCount = 0;
+        let history = [];
+
+
+        function initLevel(index) {
+            const levelData = levels[index];
+            board = levelData.map(row => row.split(''));
+            moveCount = 0;
+            history = [];
+            
+            // Find player
+            for (let y = 0; y < board.length; y++) {
+                for (let x = 0; x < board[y].length; x++) {
+                    if (board[y][x] === 'P' || board[y][x] === 'S') {
+                        playerPos = { x, y };
+                    }
+                }
+            }
+
+            updateUI();
+            renderBoard();
+        }
+
+        function renderBoard() {
+            const container = document.getElementById('game-board');
+            container.innerHTML = '';
+            
+            const height = board.length;
+            const width = board[0].length;
+            
+            container.style.gridTemplateColumns = `repeat(${width}, 1fr)`;
+
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const cellType = board[y][x];
+                    const cellDiv = document.createElement('div');
+                    cellDiv.className = 'cell';
+
+                    if (cellType === 'W') {
+                        cellDiv.classList.add('cell-wall');
+                    } else {
+                        cellDiv.classList.add('cell-floor');
+                        
+                        // Check if it's a target area
+                        if (cellType === 'T' || cellType === 'X' || cellType === 'S') {
+                            const target = document.createElement('div');
+                            target.className = 'target-mark';
+                            cellDiv.appendChild(target);
+                        }
+
+                        // Entities
+                        if (cellType === 'P' || cellType === 'S') {
+                            const player = document.createElement('div');
+                            player.className = 'entity entity-player';
+                            player.innerHTML = '👷';
+                            cellDiv.appendChild(player);
+                        } else if (cellType === 'B' || cellType === 'X') {
+                            const box = document.createElement('div');
+                            box.className = 'entity entity-box';
+                            if (cellType === 'X') box.classList.add('on-target');
+                            box.innerHTML = '📦';
+                            cellDiv.appendChild(box);
+                        }
+                    }
+                    container.appendChild(cellDiv);
+                }
+            }
+        }
+
+        function handleMove(dx, dy) {
+            const newX = playerPos.x + dx;
+            const newY = playerPos.y + dy;
+
+            if (!isWithinBounds(newX, newY)) return;
+
+            const targetCell = board[newY][newX];
+
+            // 1. Wall collision
+            if (targetCell === 'W') return;
+
+            // Save state for undo
+            const stateBeforeMove = JSON.stringify({
+                board: board.map(row => [...row]),
+                playerPos: { ...playerPos }
+            });
+
+            // 2. Box movement
+            if (targetCell === 'B' || targetCell === 'X') {
+                const boxNewX = newX + dx;
+                const boxNewY = newY + dy;
+
+                if (!isWithinBounds(boxNewX, boxNewY)) return;
+
+                const beyondBoxCell = board[boxNewY][boxNewX];
+
+                // Can only push if there's floor or target beyond box
+                if (beyondBoxCell === 'F' || beyondBoxCell === 'T') {
+                    // Save history before modifying
+                    history.push(stateBeforeMove);
+                    
+                    // Move Box
+                    board[boxNewY][boxNewX] = (beyondBoxCell === 'T') ? 'X' : 'B';
+                    
+                    // Move Player into box original position
+                    board[newY][newX] = (targetCell === 'X') ? 'S' : 'P';
+                    
+                    // Clear old player position
+                    const oldPlayerCell = board[playerPos.y][playerPos.x];
+                    board[playerPos.y][playerPos.x] = (oldPlayerCell === 'S') ? 'T' : 'F';
+                    
+                    playerPos = { x: newX, y: newY };
+                    moveCount++;
+                } else {
+                    return; // Can't push box into wall or another box
+                }
+            } 
+            // 3. Simple floor/target movement
+            else {
+                history.push(stateBeforeMove);
+                
+                board[newY][newX] = (targetCell === 'T') ? 'S' : 'P';
+                
+                const oldPlayerCell = board[playerPos.y][playerPos.x];
+                board[playerPos.y][playerPos.x] = (oldPlayerCell === 'S') ? 'T' : 'F';
+                
+                playerPos = { x: newX, y: newY };
+                moveCount++;
+            }
+
+            renderBoard();
+            updateUI();
+            checkWin();
+        }
+
+        function isWithinBounds(x, y) {
+            return y >= 0 && y < board.length && x >= 0 && x < board[y].length;
+        }
+
+        function undoMove() {
+            if (history.length === 0) return;
+            const prevState = JSON.parse(history.pop());
+            board = prevState.board;
+            playerPos = prevState.playerPos;
+            moveCount--;
+            renderBoard();
+            updateUI();
+        }
+
+        function resetLevel() {
+            initLevel(currentLevelIndex);
+        }
+
+        function checkWin() {
+            // Check if any 'B' (box not on target) or 'T' (empty target) remains
+            // Actually, we just need to ensure no 'B' exists
+            let win = true;
+            for (let y = 0; y < board.length; y++) {
+                for (let x = 0; x < board[y].length; x++) {
+                    if (board[y][x] === 'B') {
+                        win = false;
+                        break;
+                    }
+                }
+            }
+
+            if (win) {
+                setTimeout(() => {
+                    document.getElementById('final-moves').innerText = moveCount;
+                    document.getElementById('win-overlay').style.display = 'flex';
+                }, 200);
+            }
+        }
+
+        function nextLevel() {
+            document.getElementById('win-overlay').style.display = 'none';
+            currentLevelIndex++;
+            if (currentLevelIndex < levels.length) {
+                initLevel(currentLevelIndex);
+            } else {
+                document.getElementById('game-complete-overlay').style.display = 'flex';
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('level-num').innerText = currentLevelIndex + 1;
+            document.getElementById('move-count').innerText = moveCount;
+        }
+
+        window.addEventListener('keydown', (e) => {
+            switch(e.key) {
+                case 'ArrowUp': handleMove(0, -1); break;
+                case 'ArrowDown': handleMove(0, 1); break;
+                case 'ArrowLeft': handleMove(-1, 0); break;
+                case 'ArrowRight': handleMove(1, 0); break;
+                case 'z': if(e.ctrlKey) undoMove(); break;
+                case 'r': resetLevel(); break;
+            }
+        });
+
+        // Prevent scrolling with arrows
+        window.addEventListener("keydown", function(e) {
+            if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].indexOf(e.code) > -1) {
+                e.preventDefault();
+            }
+        }, false);
+
+        // Start game
+        window.onload = () => {
+            initLevel(0);
+        };
+    </script>
+</body>
+</html>
